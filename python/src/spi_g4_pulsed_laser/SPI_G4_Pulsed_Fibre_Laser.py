@@ -26,7 +26,7 @@ class Pulsed_Laser_Serial:
         stopbits: int,
         parity: str,
         databits: int,
-        timeout: int,
+        timeout: float,
     ):
         self.port = port
         self.baudrate = baudrate
@@ -58,9 +58,9 @@ class Pulsed_Laser_Serial:
         if self.serial.is_open:
             self.serial.write(bytes(setcommand + "\r\n", "utf-8"))
             result = (
-                self.serial.read_until(expected="\r\n").decode("utf-8").rstrip("\r\n")
+                self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
             )  # Decode bytes and remove line breaks
-            if result[0] == "E":
+            if result.startswith("E"):
                 error = result + ": " + self.error_check(result)
                 success = False
                 return success, error
@@ -79,9 +79,9 @@ class Pulsed_Laser_Serial:
         if self.serial.is_open:
             self.serial.write(bytes(getcommand + "\r\n", "utf-8"))
             result = (
-                self.serial.read_until(expected="\r\n").decode("utf-8").rstrip("\r\n")
+                self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
             )  # Decode bytes and remove line breaks
-            if result[0] == "E":
+            if result.startswith("E"):
                 error = result + ": " + self.error_check(result)
                 success = False
                 return success, error
@@ -93,7 +93,7 @@ class Pulsed_Laser_Serial:
             result = f"Error: Serial port on {self.port} is not open"
             return success, result
 
-    def error_check(self, errorcode: str) -> None | str:
+    def error_check(self, errorcode: str) -> str:
         """This dict stores the RS232 error codes and their meanings
         It will return the error message associated with the code"""
 
@@ -114,31 +114,20 @@ class Pulsed_Laser_Serial:
             "E18": "Too many parameters",
             "E20": "Parameter out of range",
             "E21": "Command not executed because an alarm is active",
-            "E22": "Command not executed because of beam \
-                                delivery alarm(1)",
-            "E23": "Command not executed because of \
-                                temperature alarm",
-            "E24": "Command not executed because power supplies \
-                                were not ready",
+            "E22": "Command not executed because of beam delivery alarm(1)",
+            "E23": "Command not executed because of temperature alarm",
+            "E24": "Command not executed because power supplies were not ready",
             "E25": "Command not executed because Laser is not ready",
-            "E26": "Command not executed because it is not available \
-                                in the active Laser Mode",
-            "E27": "Command not executed because Laser_Enable input \
-                                signal is active (high)",
+            "E26": "Command not executed because it is not available in the active Laser Mode",
+            "E27": "Command not executed because Laser_Enable input signal is active (high)",
             "E28": "Command not executed - bit is already set",
             "E29": "Command not executed - bit is already set",
-            "E30": "Command could not be executed because \
-                                Laser is enabled",
-            "E31": "Command could not be executed because \
-                                Laser is not enabled",
-            "E32": "Command could not be executed - parameter \
-                                under hardware control",
-            "E33": "Command could not be executed - parameter \
-                                under software control",
-            "E34": "Command could not be executed because \
-                                pilot Laser is enabled",
-            "E35": "Command could not be executed because \
-                                pulse repetition rate is out of range",
+            "E30": "Command could not be executed because Laser is enabled",
+            "E31": "Command could not be executed because Laser is not enabled",
+            "E32": "Command could not be executed - parameter under hardware control",
+            "E33": "Command could not be executed - parameter under software control",
+            "E34": "Command could not be executed because pilot Laser is enabled",
+            "E35": "Command could not be executed because pulse repetition rate is out of range",
         }
 
         try:
@@ -202,7 +191,7 @@ class Pulsed_Laser:
         stopbits: int = serial.STOPBITS_ONE,
         parity: str = serial.PARITY_NONE,
         databits: int = serial.EIGHTBITS,
-        timeout: int = 1,
+        timeout: float = 1,
     ):
         """Create an instance of the Pulsed_Laser_Serial class to talk to laser
         Default serial settings are those detailed in the G4 manual"""

@@ -1,3 +1,4 @@
+import time
 import pytest
 from unittest.mock import Mock, patch
 from spi_g4_pulsed_laser import Pulsed_Laser, Pulsed_Laser_Serial
@@ -650,3 +651,49 @@ def test_query_vendor_info_fail():
     result = laser.query_vendor_info()
     
     assert result == 'E9: Insufficient privilege'
+
+def make_laser_serial(timeout=1):
+    return Pulsed_Laser_Serial(port='/dev/ttyUSB0', baudrate=115200,
+                               parity=serial.PARITY_NONE,
+                               stopbits=serial.STOPBITS_ONE,
+                               databits=serial.EIGHTBITS, timeout=timeout)
+
+
+@pytest.mark.parametrize('method', ['send_get_command', 'send_set_command'])
+def test_send_command_empty_reply_does_not_raise(method):
+    # A read timeout returns no bytes, which used to raise IndexError
+    laser_serial = make_laser_serial()
+    laser_serial.serial = Mock(is_open=True)
+    laser_serial.serial.read_until.return_value = b''
+
+    success, result = getattr(laser_serial, method)('TEST')
+
+    assert result == ''
+
+
+@pytest.mark.parametrize('method', ['send_get_command', 'send_set_command'])
+def test_send_command_reads_until_bytes_terminator(method):
+    # A str terminator never matches the bytes read, so reads ran to timeout
+    laser_serial = make_laser_serial()
+    laser_serial.serial = Mock(is_open=True)
+    laser_serial.serial.read_until.return_value = b'OK\r\n'
+
+    getattr(laser_serial, method)('TEST')
+
+    laser_serial.serial.read_until.assert_called_once_with(expected=b'\r\n')
+
+
+@pytest.mark.parametrize('method', ['send_get_command', 'send_set_command'])
+def test_send_command_returns_without_waiting_for_timeout(method):
+    # Loopback port echoes what is written, so the reply ends in "\r\n" and
+    # the read must return straight away rather than waiting out the timeout
+    laser_serial = make_laser_serial(timeout=2)
+    laser_serial.serial = serial.serial_for_url('loop://', timeout=2)
+
+    start = time.monotonic()
+    success, result = getattr(laser_serial, method)('TEST')
+    elapsed = time.monotonic() - start
+    laser_serial.close_connection()
+
+    assert result == 'TEST'
+    assert elapsed < 1
