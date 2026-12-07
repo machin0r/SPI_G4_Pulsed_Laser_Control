@@ -93,7 +93,7 @@ class Pulsed_Laser_Serial:
             result = f"Error: Serial port on {self.port} is not open"
             return success, result
 
-    def error_check(self, errorcode: str) -> None | str:
+    def error_check(self, errorcode: str) -> str:
         """This dict stores the RS232 error codes and their meanings
         It will return the error message associated with the code"""
 
