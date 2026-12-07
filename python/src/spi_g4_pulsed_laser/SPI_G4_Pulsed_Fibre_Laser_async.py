@@ -24,7 +24,7 @@ class AsyncPulsedLaser:
         stopbits: int = serial.STOPBITS_ONE,
         parity: str = serial.PARITY_NONE,
         databits: int = serial.EIGHTBITS,
-        timeout: int = 1,
+        timeout: float = 1,
     ) -> None:
         """Asynchronously create an instance of the Pulsed_Laser_Serial class to talk to laser
         Default serial settings are those detailed in the G4 manual"""
