@@ -60,7 +60,7 @@ class Pulsed_Laser_Serial:
             result = (
                 self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
             )  # Decode bytes and remove line breaks
-            if result[0] == "E":
+            if result.startswith("E"):
                 error = result + ": " + self.error_check(result)
                 success = False
                 return success, error
@@ -81,7 +81,7 @@ class Pulsed_Laser_Serial:
             result = (
                 self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
             )  # Decode bytes and remove line breaks
-            if result[0] == "E":
+            if result.startswith("E"):
                 error = result + ": " + self.error_check(result)
                 success = False
                 return success, error
