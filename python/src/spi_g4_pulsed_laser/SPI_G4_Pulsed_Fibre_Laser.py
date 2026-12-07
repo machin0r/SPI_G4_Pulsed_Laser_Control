@@ -114,31 +114,20 @@ class Pulsed_Laser_Serial:
             "E18": "Too many parameters",
             "E20": "Parameter out of range",
             "E21": "Command not executed because an alarm is active",
-            "E22": "Command not executed because of beam \
-                                delivery alarm(1)",
-            "E23": "Command not executed because of \
-                                temperature alarm",
-            "E24": "Command not executed because power supplies \
-                                were not ready",
+            "E22": "Command not executed because of beam delivery alarm(1)",
+            "E23": "Command not executed because of temperature alarm",
+            "E24": "Command not executed because power supplies were not ready",
             "E25": "Command not executed because Laser is not ready",
-            "E26": "Command not executed because it is not available \
-                                in the active Laser Mode",
-            "E27": "Command not executed because Laser_Enable input \
-                                signal is active (high)",
+            "E26": "Command not executed because it is not available in the active Laser Mode",
+            "E27": "Command not executed because Laser_Enable input signal is active (high)",
             "E28": "Command not executed - bit is already set",
             "E29": "Command not executed - bit is already set",
-            "E30": "Command could not be executed because \
-                                Laser is enabled",
-            "E31": "Command could not be executed because \
-                                Laser is not enabled",
-            "E32": "Command could not be executed - parameter \
-                                under hardware control",
-            "E33": "Command could not be executed - parameter \
-                                under software control",
-            "E34": "Command could not be executed because \
-                                pilot Laser is enabled",
-            "E35": "Command could not be executed because \
-                                pulse repetition rate is out of range",
+            "E30": "Command could not be executed because Laser is enabled",
+            "E31": "Command could not be executed because Laser is not enabled",
+            "E32": "Command could not be executed - parameter under hardware control",
+            "E33": "Command could not be executed - parameter under software control",
+            "E34": "Command could not be executed because pilot Laser is enabled",
+            "E35": "Command could not be executed because pulse repetition rate is out of range",
         }
 
         try:
