@@ -12,24 +12,32 @@ This library uses RS232 communication with the laser.
 
 This program requires the use of [pySerial](https://github.com/pyserial/pyserial)
 
+Install the package, along with pySerial, from the root of the repository:
+
+``` bash
+pip install ./python
+```
+
 # Usage
 
 1) Create a ``Pulsed_Laser`` object
 ``` python
-import SPI_G4_Pulsed_Fibre_Laser
+from spi_g4_pulsed_laser import Pulsed_Laser
 
-laser = SPI_G4_Pulsed_Fibre_Laser.Pulsed_Laser()
+laser = Pulsed_Laser()
 ```
 2) The ``Pulsed_Laser`` object opens communications by calling the ``create_serial_connection(port)`` function with the port name as an argument. Baud rate, etc. can also be passed as arguments, but are set at the laser default. This function creates a ``Pulsed_Laser_Serial`` object tied to the ``Pulsed_Laser`` object.
 
 ``` python
+import serial
+
 laser.create_serial_connection('/dev/ttyUSB0')
 
 # The default settings are used as arguments below
 laser.create_serial_connection('/dev/ttyUSB0', baudrate=115200,
                                  stopbits=serial.STOPBITS_ONE,
                                  parity=serial.PARITY_NONE,
-                                 databits=serial.EIGHTBITS, timeout=2):
+                                 databits=serial.EIGHTBITS, timeout=1)
 ```
 3) The current laser parameters are requested using ``initialise_laser()``, this should be called after the connection has been made
 ``` python
@@ -39,10 +47,10 @@ laser.initialise_laser()
 # Example
 
 ``` python
-import SPI_G4_Pulsed_Fibre_Laser
+from spi_g4_pulsed_laser import Pulsed_Laser
 
 # Create a Pulsed_Laser object called "laser"
-laser = SPI_G4_Pulsed_Fibre_Laser.Pulsed_Laser()
+laser = Pulsed_Laser()
 
 # Open a connection to the G4 pulsed laser connected to port '/dev/ttyUSB0'
 laser.create_serial_connection('/dev/ttyUSB0')
@@ -67,7 +75,7 @@ laser.set_waveform(0)
 laser.set_prf(100000)
 laser.set_pulse_burst_length(10000)
 
-# To make the change, se the "Start Pulses" bit to 1 again
+# To make the change, set the "Start Pulses" bit to 1 again
 laser.set_status_word(1)
 
 # To stop the laser clear the "Laser is On" bit
