@@ -451,7 +451,8 @@ class Pulsed_Laser:
         command = "QA"
         success, result = self.serialconn.send_get_command(command)
         if success is True:
-            alarmarray = result.split(", ")
+            # An empty reply means there are no alarms
+            alarmarray = result.split(", ") if result else []
             for alarm in alarmarray:
                 self.alarms.append(self.decode_alarms(int(alarm)))
             return result
