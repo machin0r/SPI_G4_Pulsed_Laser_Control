@@ -74,6 +74,8 @@ class Pulsed_Laser_Serial:
         if not self.serial.is_open:
             return False, f"Error: Serial port on {self.port} is not open"
 
+        # Drop anything left over, such as a reply that arrived too late
+        self.serial.reset_input_buffer()
         self.serial.write(bytes(command + "\r\n", "utf-8"))
         result = (
             self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
