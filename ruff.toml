@@ -1,0 +1,3 @@
+[lint.per-file-ignores]
+# Module names are CamelCase for backwards compatibility
+"python/src/**" = ["N999"]
