@@ -1,8 +1,10 @@
 import time
-import pytest
 from unittest.mock import Mock, patch
-from spi_g4_pulsed_laser import Pulsed_Laser, Pulsed_Laser_Serial
+
+import pytest
 import serial
+from spi_g4_pulsed_laser import Pulsed_Laser, Pulsed_Laser_Serial
+
 
 @pytest.fixture
 def mock_serial():
