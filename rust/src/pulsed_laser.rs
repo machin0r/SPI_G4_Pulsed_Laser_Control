@@ -143,9 +143,9 @@ impl PulsedLaserSerial {
         self.connection = None;
     }
 
-    fn write(&mut self, data: &[u8]) -> Result<usize, std::io::Error> {
+    fn write(&mut self, data: &[u8]) -> Result<(), std::io::Error> {
         match &mut self.connection {
-            Some(port) => port.write(data),
+            Some(port) => port.write_all(data),
             None => Err(std::io::Error::new(
                 std::io::ErrorKind::NotConnected,
                 "Port not open",
