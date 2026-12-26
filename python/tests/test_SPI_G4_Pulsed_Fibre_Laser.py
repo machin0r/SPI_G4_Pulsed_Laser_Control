@@ -699,3 +699,14 @@ def test_send_command_returns_without_waiting_for_timeout(method):
 
     assert result == 'TEST'
     assert elapsed < 1
+
+
+def test_query_alarms_with_no_alarms():
+    laser = Pulsed_Laser()
+    laser.serialconn = Mock()
+    laser.serialconn.send_get_command.return_value = (True, '')
+
+    result = laser.query_alarms()
+
+    assert result == ''
+    assert laser.alarms == []
