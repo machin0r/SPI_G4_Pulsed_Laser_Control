@@ -710,3 +710,18 @@ def test_query_alarms_with_no_alarms():
 
     assert result == ''
     assert laser.alarms == []
+
+
+def test_query_alarms_replaces_previous_alarms():
+    laser = Pulsed_Laser()
+    laser.serialconn = Mock()
+    laser.serialconn.send_get_command.return_value = (True, '80')
+    laser.query_alarms()
+    laser.query_alarms()
+
+    assert laser.alarms == ['Base plate temperature alarm']
+
+    laser.serialconn.send_get_command.return_value = (True, '')
+    laser.query_alarms()
+
+    assert laser.alarms == []

@@ -453,8 +453,7 @@ class Pulsed_Laser:
         if success is True:
             # An empty reply means there are no alarms
             alarmarray = result.split(", ") if result else []
-            for alarm in alarmarray:
-                self.alarms.append(self.decode_alarms(int(alarm)))
+            self.alarms = [self.decode_alarms(int(alarm)) for alarm in alarmarray]
             return result
         elif success is False:
             return result
