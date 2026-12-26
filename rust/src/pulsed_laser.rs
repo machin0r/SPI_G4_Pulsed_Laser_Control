@@ -1029,8 +1029,6 @@ impl PulsedLaser {
             }
         };
 
-        self.alarms.clear();
-
         let new_alarms: Vec<String> = result
             .split(", ")
             .filter(|s| !s.is_empty()) // Handles trailing commas
@@ -1041,7 +1039,7 @@ impl PulsedLaser {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
-        self.alarms.extend(new_alarms);
+        self.alarms = new_alarms;
 
         Ok(())
     }
@@ -1455,6 +1453,16 @@ mod tests {
             laser.query_vendor_info().unwrap(),
             "FPGA HW Rev: 8.0.0\nNIOS-II FW Rev: 8.0.0"
         );
+    }
+
+    #[test]
+    fn garbled_alarm_reply_keeps_previous_alarms() {
+        let (mut laser, far_end) = laser_with_script(&[("QA", "80\r\n"), ("QA", "8?\r\n")]);
+        laser.query_alarms().unwrap();
+
+        assert!(matches!(laser.query_alarms(), Err(LaserError::Parse(_))));
+        assert_eq!(laser.alarms(), ["Base plate temperature alarm"]);
+        far_end.join().unwrap();
     }
 
     #[test]
