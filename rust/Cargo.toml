@@ -1,5 +1,5 @@
 [package]
-name = "rust"
+name = "spi_g4_pulsed_laser_rs"
 version = "0.1.0"
 edition = "2024"
 
