@@ -668,7 +668,7 @@ def test_send_command_empty_reply_does_not_raise(method):
     laser_serial.serial = Mock(is_open=True)
     laser_serial.serial.read_until.return_value = b''
 
-    success, result = getattr(laser_serial, method)('TEST')
+    _, result = getattr(laser_serial, method)('TEST')
 
     assert result == ''
 
@@ -693,7 +693,7 @@ def test_send_command_returns_without_waiting_for_timeout(method):
     laser_serial.serial = serial.serial_for_url('loop://', timeout=2)
 
     start = time.monotonic()
-    success, result = getattr(laser_serial, method)('TEST')
+    _, result = getattr(laser_serial, method)('TEST')
     elapsed = time.monotonic() - start
     laser_serial.close_connection()
 
