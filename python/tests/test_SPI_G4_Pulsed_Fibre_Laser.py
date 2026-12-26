@@ -783,3 +783,14 @@ def test_query_with_silent_laser_returns_an_error(method):
     laser.serialconn.serial.read_until.return_value = b''
 
     assert getattr(laser, method)() == 'Error: No reply from laser'
+
+
+def test_stale_input_is_discarded_before_a_command():
+    laser_serial = make_laser_serial(timeout=0.1)
+    port = serial.serial_for_url('loop://', timeout=0.1)
+    laser_serial.serial = port
+    port.write(b'E20\r\n')  # a late reply to an earlier command
+
+    success, result = laser_serial.send_get_command('GR')
+
+    assert (success, result) == (True, 'GR')
