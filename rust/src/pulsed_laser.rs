@@ -1311,7 +1311,7 @@ impl PulsedLaser {
     pub fn query_vendor_info(&mut self) -> Result<String, LaserError> {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
-        let vendor_info = serial.send_command("RQC".to_string())?;
+        let vendor_info = serial.send_command("QV".to_string())?;
 
         self.vendor_info = vendor_info.clone();
         Ok(vendor_info)
@@ -1425,6 +1425,14 @@ mod tests {
         let (mut laser, _far_end) = laser_with_reply("");
 
         assert!(matches!(laser.query_alarms(), Err(LaserError::Io(_))));
+    }
+
+    #[test]
+    fn vendor_info_is_queried_with_qv() {
+        let (mut laser, far_end) = laser_with_script(&[("QV", "FPGA HW Rev: 8.0.0\r\n")]);
+
+        assert_eq!(laser.query_vendor_info().unwrap(), "FPGA HW Rev: 8.0.0");
+        far_end.join().unwrap();
     }
 
     #[test]
