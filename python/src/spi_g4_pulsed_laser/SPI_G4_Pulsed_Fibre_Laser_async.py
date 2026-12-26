@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+
 import serial
 from SPI_G4_Pulsed_Fibre_Laser import Pulsed_Laser
 
