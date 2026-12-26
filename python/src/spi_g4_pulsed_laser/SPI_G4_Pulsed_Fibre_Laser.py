@@ -467,6 +467,12 @@ class Pulsed_Laser:
         command = "QA"
         success, result = self.serialconn.send_get_command(command)
         if success is True:
+            if not result:
+                # Silence is also what a disconnected laser gives, so check
+                # the link with a command that always replies
+                linked, reply = self.serialconn.send_get_command("QS")
+                if linked and not reply:
+                    return "Error: No reply from laser"
             # An empty reply means there are no alarms
             alarmarray = result.split(", ") if result else []
             self.alarms = [self.decode_alarms(int(alarm)) for alarm in alarmarray]
