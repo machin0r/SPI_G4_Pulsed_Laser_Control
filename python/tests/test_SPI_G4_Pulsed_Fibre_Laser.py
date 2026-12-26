@@ -725,3 +725,13 @@ def test_query_alarms_replaces_previous_alarms():
     laser.query_alarms()
 
     assert laser.alarms == []
+
+
+def test_query_vendor_info_sends_qv():
+    laser = Pulsed_Laser()
+    laser.serialconn = Mock()
+    laser.serialconn.send_get_command.return_value = (True, 'FPGA HW Rev: 8.0.0')
+
+    laser.query_vendor_info()
+
+    laser.serialconn.send_get_command.assert_called_once_with('QV')
