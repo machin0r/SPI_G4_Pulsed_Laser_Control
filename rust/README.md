@@ -20,11 +20,11 @@ spi_g4_pulsed_laser_rs = { path = "../rust" } # Adjust path as necessary
 Then, you can interact with the laser:
 
 ```rust
-use spi_g4_pulsed_laser_rs::{PulsedLaser, PulsedLaserSerial};
+use spi_g4_pulsed_laser_rs::PulsedLaser;
 use serialport::{Parity, StopBits};
 use std::time::Duration;
 
-fn main() -> Result<(), String> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut laser = PulsedLaser::new();
 
     // Configure serial connection parameters
@@ -34,13 +34,7 @@ fn main() -> Result<(), String> {
     let parity = Parity::None;
     let timeout = Duration::from_secs(1);
 
-    laser.create_serial_connection(
-        port_name,
-        baud_rate,
-        stop_bits,
-        parity,
-        timeout,
-    ).map_err(|e| format!("Failed to open serial connection: {}", e))?;
+    laser.create_serial_connection(port_name, baud_rate, stop_bits, parity, timeout)?;
 
     println!("Serial connection established.");
 

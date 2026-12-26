@@ -7,6 +7,48 @@ use serialport::{Parity, SerialPort, StopBits};
 use std::io::Write;
 use std::time::Duration;
 
+/// Errors returned when talking to the laser.
+#[derive(Debug)]
+pub enum LaserError {
+    /// The serial connection has not been established.
+    NotConnected,
+    /// Reading from or writing to the serial port failed.
+    Io(std::io::Error),
+    /// The laser replied with an error code.
+    Laser { code: String, message: String },
+    /// The laser's reply could not be parsed.
+    Parse(String),
+    /// The status word bit cannot be written.
+    BitNotWritable(u8),
+}
+
+impl std::fmt::Display for LaserError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotConnected => write!(f, "Serial connection not established"),
+            Self::Io(e) => write!(f, "Serial I/O error: {}", e),
+            Self::Laser { code, message } => write!(f, "{}: {}", code, message),
+            Self::Parse(message) => write!(f, "{}", message),
+            Self::BitNotWritable(bit) => write!(f, "Bit {} is not writable", bit),
+        }
+    }
+}
+
+impl std::error::Error for LaserError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for LaserError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
 /// Low-level serial communication handler for pulsed lasers.
 ///
 /// Manages the serial port connection and handles sending/receiving
@@ -189,7 +231,7 @@ impl PulsedLaserSerial {
     /// # Returns
     ///
     /// * `Ok(String)` - The laser's response
-    /// * `Err(String)` - Error message from laser or I/O error
+    /// * `Err(LaserError)` - Error from the laser or the serial port
     ///
     /// # Errors
     ///
@@ -197,16 +239,20 @@ impl PulsedLaserSerial {
     /// - Serial port is not open
     /// - Write/read operation fails
     /// - Laser returns an error code (E5-E35)
-    pub fn send_command(&mut self, command: String) -> Result<String, String> {
+    pub fn send_command(&mut self, command: String) -> Result<String, LaserError> {
+        if self.connection.is_none() {
+            return Err(LaserError::NotConnected);
+        }
+
         let command = format!("{}\r\n", command);
-        self.write(command.as_bytes())
-            .map_err(|e| format!("Write error: {}", e))?;
-        let result = self
-            .read_until_delimiter()
-            .map_err(|e| format!("Read error {}", e))?;
+        self.write(command.as_bytes())?;
+        let result = self.read_until_delimiter()?;
 
         if result.starts_with('E') {
-            Err(format!("{}: {}", result, self.error_check(&result)))
+            Err(LaserError::Laser {
+                message: self.error_check(&result),
+                code: result,
+            })
         } else {
             Ok(result)
         }
@@ -460,11 +506,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn set_control_mode(&mut self, mode: i8) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_control_mode(&mut self, mode: i8) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SM {}", mode);
         serial.send_command(set_command)?;
@@ -486,18 +529,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn get_control_mode(&mut self) -> Result<i8, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_control_mode(&mut self) -> Result<i8, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GM".to_string())?;
 
         let mode = result
             .trim()
             .parse::<i8>()
-            .map_err(|e| format!("Failed to parse mode: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse mode: {}", e)))?;
 
         self.control_mode = mode;
         Ok(mode)
@@ -519,15 +559,12 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn set_status_word(&mut self, bit: u8) -> Result<(), String> {
+    pub fn set_status_word(&mut self, bit: u8) -> Result<(), LaserError> {
         if ![0, 1, 3, 4, 8, 9].contains(&bit) {
-            return Err(format!("Bit {} is not writable", bit));
+            return Err(LaserError::BitNotWritable(bit));
         }
 
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SS {}", bit);
         serial.send_command(set_command)?;
@@ -559,15 +596,12 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn clear_status_word(&mut self, bit: u8) -> Result<(), String> {
+    pub fn clear_status_word(&mut self, bit: u8) -> Result<(), LaserError> {
         if ![0, 1, 3, 4, 8, 9].contains(&bit) {
-            return Err(format!("Bit {} is not writable", bit));
+            return Err(LaserError::BitNotWritable(bit));
         }
 
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SC {}", bit);
         serial.send_command(set_command)?;
@@ -584,13 +618,18 @@ impl PulsedLaser {
         Ok(())
     }
 
-    fn parse_bit(&self, result: &str, position: usize) -> Result<bool, String> {
+    fn parse_bit(&self, result: &str, position: usize) -> Result<bool, LaserError> {
         result
             .chars()
             .nth(position)
-            .ok_or_else(|| format!("Invalid status word format at position {}", position))?
+            .ok_or_else(|| {
+                LaserError::Parse(format!(
+                    "Invalid status word format at position {}",
+                    position
+                ))
+            })?
             .to_digit(10)
-            .ok_or_else(|| format!("Invalid digit at position {}", position))
+            .ok_or_else(|| LaserError::Parse(format!("Invalid digit at position {}", position)))
             .map(|digit| digit == 1)
     }
 
@@ -605,11 +644,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the get command fails.
-    pub fn get_status_word(&mut self) -> Result<String, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_status_word(&mut self) -> Result<String, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GS".to_string())?;
 
@@ -636,11 +672,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_simmer_current(&mut self, current: i32) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_simmer_current(&mut self, current: i32) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SH {}", current);
         serial.send_command(set_command)?;
@@ -662,18 +695,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn get_simmer_current(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_simmer_current(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GH".to_string())?;
 
         let current = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse simmer current: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse simmer current: {}", e)))?;
 
         self.simmer_current = current;
         Ok(current)
@@ -693,11 +723,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_active_current(&mut self, current: i32) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_active_current(&mut self, current: i32) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SI {}", current);
         serial.send_command(set_command)?;
@@ -720,18 +747,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn get_active_current(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_active_current(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GI".to_string())?;
 
         let current = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse active current: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse active current: {}", e)))?;
 
         self.active_current = current;
         Ok(current)
@@ -750,11 +774,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_waveform(&mut self, waveform: i8) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_waveform(&mut self, waveform: i8) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SW {}", waveform);
         serial.send_command(set_command)?;
@@ -776,18 +797,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the set command fails.
-    pub fn get_waveform(&mut self) -> Result<i8, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_waveform(&mut self) -> Result<i8, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GW".to_string())?;
 
         let waveform = result
             .trim()
             .parse::<i8>()
-            .map_err(|e| format!("Failed to parse waveform: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse waveform: {}", e)))?;
 
         self.waveform = waveform;
         Ok(waveform)
@@ -810,11 +828,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_prf(&mut self, prf_hz: i32) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_prf(&mut self, prf_hz: i32) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SR {}", prf_hz);
         serial.send_command(set_command)?;
@@ -835,18 +850,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn get_prf(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_prf(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GR".to_string())?;
 
         let prf = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse PRF: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse PRF: {}", e)))?;
 
         self.prf_hz = prf;
         Ok(prf)
@@ -871,11 +883,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_pulse_burst_length(&mut self, pulse_burst: i32) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_pulse_burst_length(&mut self, pulse_burst: i32) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SL {}", pulse_burst);
         serial.send_command(set_command)?;
@@ -898,18 +907,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn get_pulse_burst_length(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_pulse_burst_length(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GL".to_string())?;
 
         let pulse_burst_length = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse pulse burst length: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse pulse burst length: {}", e)))?;
 
         self.pulse_burst_length = pulse_burst_length;
         Ok(pulse_burst_length)
@@ -931,11 +937,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn set_pump_duty(&mut self, pump_duty: i32) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn set_pump_duty(&mut self, pump_duty: i32) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SF {}", pump_duty);
         serial.send_command(set_command)?;
@@ -955,18 +958,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn get_pump_duty(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn get_pump_duty(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("GF".to_string())?;
 
         let pump_duty = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse pump duty: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse pump duty: {}", e)))?;
 
         self.pump_duty = pump_duty;
         Ok(pump_duty)
@@ -983,11 +983,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_alarms(&mut self) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_alarms(&mut self) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QA".to_string())?;
 
@@ -999,7 +996,7 @@ impl PulsedLaser {
             .map(|s| {
                 s.parse::<i32>()
                     .map(|code| self.decode_alarms(code))
-                    .map_err(|e| format!("Failed to parse alarm '{}': {}", s, e))
+                    .map_err(|e| LaserError::Parse(format!("Failed to parse alarm '{}': {}", s, e)))
             })
             .collect::<Result<Vec<_>, _>>()?;
 
@@ -1018,11 +1015,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_monitoring_states(&mut self) -> Result<(), String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_monitoring_states(&mut self) -> Result<(), LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QD".to_string())?;
 
@@ -1050,18 +1044,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_laser_temp(&mut self) -> Result<f32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_laser_temp(&mut self) -> Result<f32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QT".to_string())?;
 
         let laser_temp = result
             .trim()
             .parse::<f32>()
-            .map_err(|e| format!("Failed to parse laser temperature: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse laser temperature: {}", e)))?;
 
         self.laser_temp = laser_temp;
         Ok(laser_temp)
@@ -1079,18 +1070,14 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_beam_delivery_temp(&mut self) -> Result<f32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_beam_delivery_temp(&mut self) -> Result<f32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QU".to_string())?;
 
-        let beam_delivery_temp = result
-            .trim()
-            .parse::<f32>()
-            .map_err(|e| format!("Failed to parse beam delivery temperature: {}", e))?;
+        let beam_delivery_temp = result.trim().parse::<f32>().map_err(|e| {
+            LaserError::Parse(format!("Failed to parse beam delivery temperature: {}", e))
+        })?;
 
         self.beam_delivery_temp = beam_delivery_temp;
         Ok(beam_delivery_temp)
@@ -1108,11 +1095,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_active_diode_currents(&mut self) -> Result<Vec<f32>, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_active_diode_currents(&mut self) -> Result<Vec<f32>, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QI".to_string())?;
 
@@ -1120,7 +1104,9 @@ impl PulsedLaser {
             .split(", ")
             .map(|s| s.trim().parse::<f32>())
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to parse the active diode current: {}", e))?;
+            .map_err(|e| {
+                LaserError::Parse(format!("Failed to parse the active diode current: {}", e))
+            })?;
 
         self.diode_currents = diode_currents.clone();
         Ok(diode_currents)
@@ -1138,18 +1124,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_operating_hours(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_operating_hours(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QH".to_string())?;
 
         let operating_hours = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse operating hours: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse operating hours: {}", e)))?;
 
         self.operating_hours = operating_hours;
         Ok(operating_hours)
@@ -1170,18 +1153,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_ext_prf(&mut self) -> Result<i32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_ext_prf(&mut self) -> Result<i32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QR".to_string())?;
 
         let external_prf = result
             .trim()
             .parse::<i32>()
-            .map_err(|e| format!("Failed to parse external PRF: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse external PRF: {}", e)))?;
 
         self.external_prf = external_prf;
         Ok(external_prf)
@@ -1199,11 +1179,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_extended_diode_currents(&mut self) -> Result<Vec<f32>, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_extended_diode_currents(&mut self) -> Result<Vec<f32>, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QJ".to_string())?;
 
@@ -1211,7 +1188,9 @@ impl PulsedLaser {
             .split(", ")
             .map(|s| s.trim().parse::<f32>())
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Failed to parse the extended diode current: {}", e))?;
+            .map_err(|e| {
+                LaserError::Parse(format!("Failed to parse the extended diode current: {}", e))
+            })?;
 
         self.extended_diode_currents = extended_diode_current.clone();
         Ok(extended_diode_current)
@@ -1227,18 +1206,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_status_word_int(&mut self) -> Result<u16, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_status_word_int(&mut self) -> Result<u16, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("QS".to_string())?;
 
         let status_word_int = result
             .trim()
             .parse::<u16>()
-            .map_err(|e| format!("Failed to parse status word: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse status word: {}", e)))?;
 
         self.status_word_int = status_word_int;
         Ok(status_word_int)
@@ -1254,18 +1230,15 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn read_serial_number(&mut self) -> Result<u32, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn read_serial_number(&mut self) -> Result<u32, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let result = serial.send_command("RSN".to_string())?;
 
         let serial_number = result
             .trim()
             .parse::<u32>()
-            .map_err(|e| format!("Failed to parse serial number: {}", e))?;
+            .map_err(|e| LaserError::Parse(format!("Failed to parse serial number: {}", e)))?;
 
         self.serial_number = serial_number;
         Ok(serial_number)
@@ -1281,11 +1254,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn read_part_number(&mut self) -> Result<String, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn read_part_number(&mut self) -> Result<String, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let part_number = serial.send_command("RPN".to_string())?;
 
@@ -1308,11 +1278,8 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_vendor_info(&mut self) -> Result<String, String> {
-        let serial = self
-            .serial_conn
-            .as_mut()
-            .ok_or("Serial connection not established")?;
+    pub fn query_vendor_info(&mut self) -> Result<String, LaserError> {
+        let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let vendor_info = serial.send_command("RQC".to_string())?;
 
@@ -1320,7 +1287,7 @@ impl PulsedLaser {
         Ok(vendor_info)
     }
 
-    pub fn initialise_laser(&mut self) -> Result<(), String> {
+    pub fn initialise_laser(&mut self) -> Result<(), LaserError> {
         self.get_control_mode()?;
         self.get_status_word()?;
         self.get_simmer_current()?;
@@ -1390,6 +1357,33 @@ mod tests {
                 "Base plate temperature alarm"
             ]
         );
+    }
+
+    #[test]
+    fn laser_error_codes_are_reported() {
+        let (mut laser, _far_end) = laser_with_reply("E9\r\n");
+
+        match laser.get_prf() {
+            Err(LaserError::Laser { code, message }) => {
+                assert_eq!(code, "E9");
+                assert_eq!(message, "Insufficient privilege");
+            }
+            other => panic!("expected a laser error, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn unconnected_laser_is_reported() {
+        let result = PulsedLaser::new().get_prf();
+
+        assert!(matches!(result, Err(LaserError::NotConnected)));
+    }
+
+    #[test]
+    fn missing_reply_is_an_io_error() {
+        let (mut laser, _far_end) = laser_with_reply("");
+
+        assert!(matches!(laser.get_prf(), Err(LaserError::Io(_))));
     }
 
     #[test]
