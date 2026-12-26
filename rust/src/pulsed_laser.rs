@@ -51,9 +51,9 @@ pub struct PulsedLaser {
     operating_hours: i32,
     external_prf: i32,
     extended_diode_currents: Vec<f32>,
-    status_word_int: i16,
+    status_word_int: u16,
 
-    serial_number: i16,
+    serial_number: u32,
     part_number: String,
     vendor_info: String,
 
@@ -1057,7 +1057,7 @@ impl PulsedLaser {
         Ok(extended_diode_current)
     }
 
-    /// Query the status word as a 16-bit integer
+    /// Query the status word as an unsigned 16-bit integer
     ///
     /// # Returns
     ///
@@ -1067,7 +1067,7 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn query_status_word_int(&mut self) -> Result<i16, String> {
+    pub fn query_status_word_int(&mut self) -> Result<u16, String> {
         let serial = self
             .serial_conn
             .as_mut()
@@ -1077,7 +1077,7 @@ impl PulsedLaser {
 
         let status_word_int = result
             .trim()
-            .parse::<i16>()
+            .parse::<u16>()
             .map_err(|e| format!("Failed to parse status word: {}", e))?;
 
         self.status_word_int = status_word_int;
@@ -1094,7 +1094,7 @@ impl PulsedLaser {
     ///
     /// Returns an error if the serial connection is not established
     /// or if the laser's response cannot be parsed.
-    pub fn read_serial_number(&mut self) -> Result<i16, String> {
+    pub fn read_serial_number(&mut self) -> Result<u32, String> {
         let serial = self
             .serial_conn
             .as_mut()
@@ -1104,7 +1104,7 @@ impl PulsedLaser {
 
         let serial_number = result
             .trim()
-            .parse::<i16>()
+            .parse::<u32>()
             .map_err(|e| format!("Failed to parse serial number: {}", e))?;
 
         self.serial_number = serial_number;
@@ -1189,5 +1189,45 @@ impl PulsedLaser {
 impl Default for PulsedLaser {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+// The tests talk to a pseudo-terminal pair, which only exists on Unix.
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use serialport::TTYPort;
+
+    /// Returns a laser whose port will receive `reply`, plus the far end of the port.
+    fn laser_with_reply(reply: &str) -> (PulsedLaser, TTYPort) {
+        let (mut far_end, port) = TTYPort::pair().unwrap();
+        far_end.write_all(reply.as_bytes()).unwrap();
+
+        let mut serial = PulsedLaserSerial::new(
+            String::new(),
+            115200,
+            StopBits::One,
+            Parity::None,
+            Duration::from_secs(1),
+        );
+        serial.connection = Some(Box::new(port));
+
+        let mut laser = PulsedLaser::new();
+        laser.serial_conn = Some(serial);
+        (laser, far_end)
+    }
+
+    #[test]
+    fn status_word_int_accepts_full_16_bit_range() {
+        let (mut laser, _far_end) = laser_with_reply("65535\r\n");
+
+        assert_eq!(laser.query_status_word_int().unwrap(), 65535);
+    }
+
+    #[test]
+    fn serial_number_accepts_six_digits() {
+        let (mut laser, _far_end) = laser_with_reply("123456\r\n");
+
+        assert_eq!(laser.read_serial_number().unwrap(), 123456);
     }
 }
