@@ -794,3 +794,13 @@ def test_stale_input_is_discarded_before_a_command():
     success, result = laser_serial.send_get_command('GR')
 
     assert (success, result) == (True, 'GR')
+
+
+def test_initialise_silent_laser_returns_an_error():
+    laser = Pulsed_Laser()
+    laser.serialconn = make_laser_serial()
+    laser.serialconn.serial = Mock(is_open=True)
+    laser.serialconn.serial.read_until.return_value = b''
+
+    assert laser.initialise_laser() == 'Error: No reply from laser'
+    laser.serialconn.serial.write.assert_called_once_with(b'GM\r\n')

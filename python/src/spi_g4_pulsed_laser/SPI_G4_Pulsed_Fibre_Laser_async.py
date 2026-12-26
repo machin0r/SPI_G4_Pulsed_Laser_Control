@@ -288,7 +288,7 @@ class AsyncPulsedLaser:
         )
 
     # Initialisation
-    async def initialise_laser(self) -> None:
+    async def initialise_laser(self) -> None | str:
         """Asynchronously runs through all the functions that request information off the laser
         to populate the information about it"""
         return await asyncio.get_running_loop().run_in_executor(

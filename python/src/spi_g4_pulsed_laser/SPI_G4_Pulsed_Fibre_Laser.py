@@ -10,6 +10,8 @@ emission is controlled and in a safe environment
 
 import serial
 
+NO_REPLY = "Error: No reply from laser"
+
 
 class Pulsed_Laser_Serial:
     """A Python class for controlling a pulsed laser via a serial connection.
@@ -63,7 +65,7 @@ class Pulsed_Laser_Serial:
         On a failure, including no reply, will return "False" and the error"""
         success, result = self.send_optional_command(getcommand)
         if success and not result:
-            return False, "Error: No reply from laser"
+            return False, NO_REPLY
         return success, result
 
     def send_optional_command(self, command: str) -> tuple[bool, str]:
@@ -460,7 +462,7 @@ class Pulsed_Laser:
                 # the link with a command that always replies
                 linked, reply = self.serialconn.send_optional_command("QS")
                 if linked and not reply:
-                    return "Error: No reply from laser"
+                    return NO_REPLY
             # An empty reply means there are no alarms
             alarmarray = result.split(", ") if result else []
             self.alarms = [self.decode_alarms(int(alarm)) for alarm in alarmarray]
@@ -634,26 +636,33 @@ class Pulsed_Laser:
         elif success is False:
             return result
 
-    def initialise_laser(self):
+    def initialise_laser(self) -> None | str:
         """Runs through all the functions that request information off the laser
-        to populate the information about it"""
-        self.get_control_mode()
-        self.get_status_word()
-        self.get_simmer_current()
-        self.get_active_current()
-        self.get_waveform()
-        self.get_prf()
-        self.get_pulse_burst_length()
-        self.get_pump_duty()
-        self.query_monitoring_states()
-        self.query_laser_temp()
-        self.query_beam_delivery_temp()
-        self.query_active_diode_currents()
-        self.query_operating_hours()
-        self.query_ext_prf()
-        self.query_extended_diode_currents()
-        self.query_status_word_int()
-        self.read_serial_number()
-        self.read_part_number()
-        self.query_vendor_info()
-        self.query_alarms()
+        to populate the information about it
+        Stops and returns the error if the laser does not reply"""
+        queries = (
+            self.get_control_mode,
+            self.get_status_word,
+            self.get_simmer_current,
+            self.get_active_current,
+            self.get_waveform,
+            self.get_prf,
+            self.get_pulse_burst_length,
+            self.get_pump_duty,
+            self.query_monitoring_states,
+            self.query_laser_temp,
+            self.query_beam_delivery_temp,
+            self.query_active_diode_currents,
+            self.query_operating_hours,
+            self.query_ext_prf,
+            self.query_extended_diode_currents,
+            self.query_status_word_int,
+            self.read_serial_number,
+            self.read_part_number,
+            self.query_vendor_info,
+            self.query_alarms,
+        )
+        for query in queries:
+            result = query()
+            if result == NO_REPLY:
+                return result
