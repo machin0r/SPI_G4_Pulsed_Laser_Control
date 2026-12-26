@@ -704,7 +704,7 @@ def test_send_command_returns_without_waiting_for_timeout(method):
 def test_query_alarms_with_no_alarms():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True, '')
+    laser.serialconn.send_get_command.side_effect = [(True, ''), (True, '2144')]
 
     result = laser.query_alarms()
 
@@ -721,7 +721,7 @@ def test_query_alarms_replaces_previous_alarms():
 
     assert laser.alarms == ['Base plate temperature alarm']
 
-    laser.serialconn.send_get_command.return_value = (True, '')
+    laser.serialconn.send_get_command.side_effect = [(True, ''), (True, '2144')]
     laser.query_alarms()
 
     assert laser.alarms == []
@@ -757,3 +757,15 @@ def test_multiline_get_command_with_no_reply_fails():
     success, _ = laser_serial.send_multiline_get_command('QV')
 
     assert success is False
+
+
+def test_query_alarms_with_disconnected_laser():
+    laser = Pulsed_Laser()
+    laser.serialconn = Mock()
+    laser.alarms = ['Base plate temperature alarm']
+    laser.serialconn.send_get_command.return_value = (True, '')
+
+    result = laser.query_alarms()
+
+    assert result == 'Error: No reply from laser'
+    assert laser.alarms == ['Base plate temperature alarm']
