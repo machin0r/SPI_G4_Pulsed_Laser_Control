@@ -1008,7 +1008,15 @@ impl PulsedLaser {
     pub fn query_alarms(&mut self) -> Result<(), LaserError> {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
-        let result = serial.send_command("QA".to_string())?;
+        let result = match serial.transact("QA".to_string())? {
+            Some(alarms) => alarms,
+            None => {
+                // No reply means no alarms, but a disconnected laser is also
+                // silent, so check the link with a command that always replies
+                serial.send_command("QS".to_string())?;
+                String::new()
+            }
+        };
 
         self.alarms.clear();
 
@@ -1380,6 +1388,43 @@ mod tests {
         let (mut laser, _far_end) = laser_with_reply("E20\r\n");
 
         assert!(matches!(laser.set_prf(1), Err(LaserError::Laser { .. })));
+    }
+
+    /// Returns a laser whose far end answers each expected command in turn.
+    /// An empty reply means the far end stays silent.
+    fn laser_with_script(
+        script: &'static [(&str, &str)],
+    ) -> (PulsedLaser, std::thread::JoinHandle<TTYPort>) {
+        let (laser, mut far_end) = laser_with_reply("");
+        far_end.set_timeout(Duration::from_secs(5)).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            for (command, reply) in script {
+                let mut received = vec![0; command.len() + 2];
+                std::io::Read::read_exact(&mut far_end, &mut received).unwrap();
+                assert_eq!(received, format!("{}\r\n", command).as_bytes());
+                far_end.write_all(reply.as_bytes()).unwrap();
+            }
+            far_end
+        });
+        (laser, handle)
+    }
+
+    #[test]
+    fn silent_alarm_query_means_no_alarms() {
+        let (mut laser, far_end) = laser_with_script(&[("QA", ""), ("QS", "2144\r\n")]);
+
+        laser.query_alarms().unwrap();
+
+        assert!(laser.alarms().is_empty());
+        far_end.join().unwrap();
+    }
+
+    #[test]
+    fn silent_alarm_query_from_disconnected_laser_is_an_error() {
+        let (mut laser, _far_end) = laser_with_reply("");
+
+        assert!(matches!(laser.query_alarms(), Err(LaserError::Io(_))));
     }
 
     #[test]
