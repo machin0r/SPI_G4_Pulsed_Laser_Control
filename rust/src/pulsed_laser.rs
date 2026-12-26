@@ -255,6 +255,17 @@ impl PulsedLaserSerial {
         })
     }
 
+    /// Sends a command whose reply is several lines. Lines are read until
+    /// the laser stops sending, so this waits for the timeout.
+    fn send_multiline_command(&mut self, command: String) -> Result<String, LaserError> {
+        let mut reply = self.send_command(command)?;
+        while let Some(line) = self.read_reply()? {
+            reply.push('\n');
+            reply.push_str(&line);
+        }
+        Ok(reply)
+    }
+
     /// Sends a "set" command. The laser only replies if the command fails,
     /// so silence until the timeout means success.
     fn send_set_command(&mut self, command: String) -> Result<(), LaserError> {
@@ -1311,7 +1322,7 @@ impl PulsedLaser {
     pub fn query_vendor_info(&mut self) -> Result<String, LaserError> {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
-        let vendor_info = serial.send_command("QV".to_string())?;
+        let vendor_info = serial.send_multiline_command("QV".to_string())?;
 
         self.vendor_info = vendor_info.clone();
         Ok(vendor_info)
@@ -1433,6 +1444,17 @@ mod tests {
 
         assert_eq!(laser.query_vendor_info().unwrap(), "FPGA HW Rev: 8.0.0");
         far_end.join().unwrap();
+    }
+
+    #[test]
+    fn vendor_info_includes_every_line() {
+        let (mut laser, _far_end) =
+            laser_with_reply("FPGA HW Rev: 8.0.0\r\nNIOS-II FW Rev: 8.0.0\r\n");
+
+        assert_eq!(
+            laser.query_vendor_info().unwrap(),
+            "FPGA HW Rev: 8.0.0\nNIOS-II FW Rev: 8.0.0"
+        );
     }
 
     #[test]
