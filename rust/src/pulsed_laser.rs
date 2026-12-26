@@ -279,6 +279,12 @@ impl PulsedLaserSerial {
             return Err(LaserError::NotConnected);
         }
 
+        // Drop anything left over, such as a reply that arrived too late
+        if let Some(port) = &self.connection {
+            port.clear(serialport::ClearBuffer::Input)
+                .map_err(std::io::Error::from)?;
+        }
+
         let command = format!("{}\r\n", command);
         self.write(command.as_bytes())?;
 
@@ -1364,10 +1370,10 @@ mod tests {
     use super::*;
     use serialport::TTYPort;
 
-    /// Returns a laser whose port will receive `reply`, plus the far end of the port.
-    fn laser_with_reply(reply: &str) -> (PulsedLaser, TTYPort) {
+    /// Returns a laser and the far end of its port.
+    fn connected_laser() -> (PulsedLaser, TTYPort) {
         let (mut far_end, port) = TTYPort::pair().unwrap();
-        far_end.write_all(reply.as_bytes()).unwrap();
+        far_end.set_timeout(Duration::from_secs(5)).unwrap();
 
         let mut serial = PulsedLaserSerial::new(
             String::new(),
@@ -1381,6 +1387,21 @@ mod tests {
         let mut laser = PulsedLaser::new();
         laser.serial_conn = Some(serial);
         (laser, far_end)
+    }
+
+    /// Returns a laser which answers its first command with `reply`.
+    fn laser_with_reply(reply: &'static str) -> (PulsedLaser, std::thread::JoinHandle<TTYPort>) {
+        let (laser, mut far_end) = connected_laser();
+
+        let handle = std::thread::spawn(move || {
+            let mut byte = [0u8; 1];
+            while byte[0] != b'\n' {
+                std::io::Read::read_exact(&mut far_end, &mut byte).unwrap();
+            }
+            far_end.write_all(reply.as_bytes()).unwrap();
+            far_end
+        });
+        (laser, handle)
     }
 
     #[test]
@@ -1404,8 +1425,7 @@ mod tests {
     fn laser_with_script(
         script: &'static [(&str, &str)],
     ) -> (PulsedLaser, std::thread::JoinHandle<TTYPort>) {
-        let (laser, mut far_end) = laser_with_reply("");
-        far_end.set_timeout(Duration::from_secs(5)).unwrap();
+        let (laser, mut far_end) = connected_laser();
 
         let handle = std::thread::spawn(move || {
             for (command, reply) in script {
@@ -1463,6 +1483,14 @@ mod tests {
         assert!(matches!(laser.query_alarms(), Err(LaserError::Parse(_))));
         assert_eq!(laser.alarms(), ["Base plate temperature alarm"]);
         far_end.join().unwrap();
+    }
+
+    #[test]
+    fn stale_input_is_discarded_before_a_command() {
+        let (mut laser, mut far_end) = connected_laser();
+        far_end.write_all(b"E20\r\n").unwrap(); // a late reply to an earlier command
+
+        laser.set_prf(50000).unwrap();
     }
 
     #[test]
