@@ -205,11 +205,17 @@ impl PulsedLaserSerial {
         }
     }
 
-    fn read_until_delimiter(&mut self) -> Result<String, std::io::Error> {
+    /// Reads one line, or returns `None` if the laser sends nothing before the timeout.
+    fn read_reply(&mut self) -> Result<Option<String>, std::io::Error> {
         let mut buffer = Vec::new();
         let mut byte = [0u8; 1];
+        let mut received = false;
         loop {
-            self.read(&mut byte)?;
+            match self.read(&mut byte) {
+                Ok(_) => received = true,
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut && !received => return Ok(None),
+                Err(e) => return Err(e),
+            }
 
             if byte[0] == b'\n' {
                 break;
@@ -219,6 +225,7 @@ impl PulsedLaserSerial {
             }
         }
         String::from_utf8(buffer)
+            .map(Some)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
@@ -240,21 +247,36 @@ impl PulsedLaserSerial {
     /// - Write/read operation fails
     /// - Laser returns an error code (E5-E35)
     pub fn send_command(&mut self, command: String) -> Result<String, LaserError> {
+        self.transact(command)?.ok_or_else(|| {
+            LaserError::Io(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "No reply from laser",
+            ))
+        })
+    }
+
+    /// Sends a "set" command. The laser only replies if the command fails,
+    /// so silence until the timeout means success.
+    fn send_set_command(&mut self, command: String) -> Result<(), LaserError> {
+        self.transact(command)?;
+        Ok(())
+    }
+
+    /// Sends a command and returns the reply, if there is one.
+    fn transact(&mut self, command: String) -> Result<Option<String>, LaserError> {
         if self.connection.is_none() {
             return Err(LaserError::NotConnected);
         }
 
         let command = format!("{}\r\n", command);
         self.write(command.as_bytes())?;
-        let result = self.read_until_delimiter()?;
 
-        if result.starts_with('E') {
-            Err(LaserError::Laser {
-                message: self.error_check(&result),
-                code: result,
-            })
-        } else {
-            Ok(result)
+        match self.read_reply()? {
+            Some(reply) if reply.starts_with('E') => Err(LaserError::Laser {
+                message: self.error_check(&reply),
+                code: reply,
+            }),
+            reply => Ok(reply),
         }
     }
 }
@@ -510,7 +532,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SM {}", mode);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.control_mode = mode;
         Ok(())
@@ -567,7 +589,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SS {}", bit);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         match bit {
             0 => self.enable = true,
@@ -604,7 +626,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SC {}", bit);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         match bit {
             0 => self.enable = false,
@@ -676,7 +698,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SH {}", current);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.simmer_current = current;
 
@@ -727,7 +749,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SI {}", current);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.active_current = current;
 
@@ -778,7 +800,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SW {}", waveform);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.waveform = waveform;
 
@@ -832,7 +854,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SR {}", prf_hz);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.prf_hz = prf_hz;
 
@@ -887,7 +909,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SL {}", pulse_burst);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.pulse_burst_length = pulse_burst;
 
@@ -941,7 +963,7 @@ impl PulsedLaser {
         let serial = self.serial_conn.as_mut().ok_or(LaserError::NotConnected)?;
 
         let set_command = format!("SF {}", pump_duty);
-        serial.send_command(set_command)?;
+        serial.send_set_command(set_command)?;
 
         self.pump_duty = pump_duty;
 
@@ -1342,6 +1364,22 @@ mod tests {
         let mut laser = PulsedLaser::new();
         laser.serial_conn = Some(serial);
         (laser, far_end)
+    }
+
+    #[test]
+    fn set_command_with_no_reply_succeeds() {
+        let (mut laser, _far_end) = laser_with_reply("");
+
+        laser.set_prf(50000).unwrap();
+
+        assert_eq!(laser.prf_hz(), 50000);
+    }
+
+    #[test]
+    fn set_command_reports_laser_errors() {
+        let (mut laser, _far_end) = laser_with_reply("E20\r\n");
+
+        assert!(matches!(laser.set_prf(1), Err(LaserError::Laser { .. })));
     }
 
     #[test]
