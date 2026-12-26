@@ -625,7 +625,7 @@ def test_read_part_number_fail():
 def test_query_vendor_info():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True,
+    laser.serialconn.send_multiline_get_command.return_value = (True,
                                                      '''FPGA HW Rev: 8.x.x
     NIOS-II FW Rev: 8.x.x
     Stellaris FW Rev: 0.0.x.x
@@ -648,7 +648,7 @@ def test_query_vendor_info():
 def test_query_vendor_info_fail():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (False, 'E9: Insufficient privilege')
+    laser.serialconn.send_multiline_get_command.return_value = (False, 'E9: Insufficient privilege')
 
     result = laser.query_vendor_info()
     
@@ -730,8 +730,30 @@ def test_query_alarms_replaces_previous_alarms():
 def test_query_vendor_info_sends_qv():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True, 'FPGA HW Rev: 8.0.0')
+    laser.serialconn.send_multiline_get_command.return_value = (True, 'FPGA HW Rev: 8.0.0')
 
     laser.query_vendor_info()
 
-    laser.serialconn.send_get_command.assert_called_once_with('QV')
+    laser.serialconn.send_multiline_get_command.assert_called_once_with('QV')
+
+
+def test_multiline_get_command_reads_every_line():
+    laser_serial = make_laser_serial()
+    laser_serial.serial = Mock(is_open=True)
+    laser_serial.serial.read_until.side_effect = [
+        b'FPGA HW Rev: 8.0.0\r\n', b'NIOS-II FW Rev: 8.0.0\r\n', b'']
+
+    success, result = laser_serial.send_multiline_get_command('QV')
+
+    assert success is True
+    assert result == 'FPGA HW Rev: 8.0.0\nNIOS-II FW Rev: 8.0.0'
+
+
+def test_multiline_get_command_with_no_reply_fails():
+    laser_serial = make_laser_serial()
+    laser_serial.serial = Mock(is_open=True)
+    laser_serial.serial.read_until.return_value = b''
+
+    success, _ = laser_serial.send_multiline_get_command('QV')
+
+    assert success is False
