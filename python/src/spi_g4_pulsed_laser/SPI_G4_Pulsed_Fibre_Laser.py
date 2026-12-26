@@ -55,43 +55,32 @@ class Pulsed_Laser_Serial:
         On a success, will return "True".
         Result will be empty, as there is no response from laser
         On a failure, will return "False" and the error code"""
-        if self.serial.is_open:
-            self.serial.write(bytes(setcommand + "\r\n", "utf-8"))
-            result = (
-                self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
-            )  # Decode bytes and remove line breaks
-            if result.startswith("E"):
-                error = result + ": " + self.error_check(result)
-                success = False
-                return success, error
-            else:
-                success = True
-                return success, result
-        else:
-            success = False
-            result = f"Error: Serial port on {self.port} is not open"
-            return success, result
+        return self.send_optional_command(setcommand)
 
     def send_get_command(self, getcommand: str) -> tuple[bool, str]:
         """Send a "get" command to the laser to read a parameter
         On a success, will return "True" and the value
+        On a failure, including no reply, will return "False" and the error"""
+        success, result = self.send_optional_command(getcommand)
+        if success and not result:
+            return False, "Error: No reply from laser"
+        return success, result
+
+    def send_optional_command(self, command: str) -> tuple[bool, str]:
+        """Send a command which the laser may not reply to
+        On a success, will return "True" and the reply, which is empty
+        if the laser sent nothing
         On a failure, will return "False" and the error code"""
-        if self.serial.is_open:
-            self.serial.write(bytes(getcommand + "\r\n", "utf-8"))
-            result = (
-                self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
-            )  # Decode bytes and remove line breaks
-            if result.startswith("E"):
-                error = result + ": " + self.error_check(result)
-                success = False
-                return success, error
-            else:
-                success = True
-                return success, result
-        else:
-            success = False
-            result = f"Error: Serial port on {self.port} is not open"
-            return success, result
+        if not self.serial.is_open:
+            return False, f"Error: Serial port on {self.port} is not open"
+
+        self.serial.write(bytes(command + "\r\n", "utf-8"))
+        result = (
+            self.serial.read_until(expected=b"\r\n").decode("utf-8").rstrip("\r\n")
+        )  # Decode bytes and remove line breaks
+        if result.startswith("E"):
+            return False, result + ": " + self.error_check(result)
+        return True, result
 
     def send_multiline_get_command(self, getcommand: str) -> tuple[bool, str]:
         """Send a "get" command whose reply is more than one line
@@ -101,9 +90,6 @@ class Pulsed_Laser_Serial:
         success, result = self.send_get_command(getcommand)
         if not success:
             return success, result
-        if not result:
-            return False, "Error: No reply from laser"
-
         lines = [result]
         while line := self.serial.read_until(expected=b"\r\n"):
             lines.append(line.decode("utf-8").rstrip("\r\n"))
@@ -465,12 +451,12 @@ class Pulsed_Laser:
         Each alarm is passed to read_alarms(), and the returned error message
         is appended to the alarms array"""
         command = "QA"
-        success, result = self.serialconn.send_get_command(command)
+        success, result = self.serialconn.send_optional_command(command)
         if success is True:
             if not result:
                 # Silence is also what a disconnected laser gives, so check
                 # the link with a command that always replies
-                linked, reply = self.serialconn.send_get_command("QS")
+                linked, reply = self.serialconn.send_optional_command("QS")
                 if linked and not reply:
                     return "Error: No reply from laser"
             # An empty reply means there are no alarms

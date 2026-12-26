@@ -388,7 +388,7 @@ def test_get_pump_duty_fail():
 def test_query_alarms():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True, '40, 50, 65, 66, 80, 82, 93, 95, 99, 105')
+    laser.serialconn.send_optional_command.return_value = (True, '40, 50, 65, 66, 80, 82, 93, 95, 99, 105')
 
     result = laser.query_alarms()
 
@@ -407,7 +407,7 @@ def test_query_alarms():
 def test_query_all_alarms():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True, '40, 50, 80')
+    laser.serialconn.send_optional_command.return_value = (True, '40, 50, 80')
 
     result = laser.query_alarms()
 
@@ -419,7 +419,7 @@ def test_query_all_alarms():
 def test_query_alarms_fail():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (False, 'E9: Insufficient privilege')
+    laser.serialconn.send_optional_command.return_value = (False, 'E9: Insufficient privilege')
 
     result = laser.query_alarms()
     
@@ -668,9 +668,12 @@ def test_send_command_empty_reply_does_not_raise(method):
     laser_serial.serial = Mock(is_open=True)
     laser_serial.serial.read_until.return_value = b''
 
-    _, result = getattr(laser_serial, method)('TEST')
+    success, result = getattr(laser_serial, method)('TEST')
 
-    assert result == ''
+    if method == 'send_get_command':
+        assert (success, result) == (False, 'Error: No reply from laser')
+    else:
+        assert (success, result) == (True, '')
 
 
 @pytest.mark.parametrize('method', ['send_get_command', 'send_set_command'])
@@ -704,7 +707,7 @@ def test_send_command_returns_without_waiting_for_timeout(method):
 def test_query_alarms_with_no_alarms():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.side_effect = [(True, ''), (True, '2144')]
+    laser.serialconn.send_optional_command.side_effect = [(True, ''), (True, '2144')]
 
     result = laser.query_alarms()
 
@@ -715,13 +718,13 @@ def test_query_alarms_with_no_alarms():
 def test_query_alarms_replaces_previous_alarms():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
-    laser.serialconn.send_get_command.return_value = (True, '80')
+    laser.serialconn.send_optional_command.return_value = (True, '80')
     laser.query_alarms()
     laser.query_alarms()
 
     assert laser.alarms == ['Base plate temperature alarm']
 
-    laser.serialconn.send_get_command.side_effect = [(True, ''), (True, '2144')]
+    laser.serialconn.send_optional_command.side_effect = [(True, ''), (True, '2144')]
     laser.query_alarms()
 
     assert laser.alarms == []
@@ -763,9 +766,20 @@ def test_query_alarms_with_disconnected_laser():
     laser = Pulsed_Laser()
     laser.serialconn = Mock()
     laser.alarms = ['Base plate temperature alarm']
-    laser.serialconn.send_get_command.return_value = (True, '')
+    laser.serialconn.send_optional_command.return_value = (True, '')
 
     result = laser.query_alarms()
 
     assert result == 'Error: No reply from laser'
     assert laser.alarms == ['Base plate temperature alarm']
+
+
+@pytest.mark.parametrize('method', [
+    'get_prf', 'get_status_word', 'query_monitoring_states', 'read_part_number'])
+def test_query_with_silent_laser_returns_an_error(method):
+    laser = Pulsed_Laser()
+    laser.serialconn = make_laser_serial()
+    laser.serialconn.serial = Mock(is_open=True)
+    laser.serialconn.serial.read_until.return_value = b''
+
+    assert getattr(laser, method)() == 'Error: No reply from laser'
