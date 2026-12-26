@@ -252,6 +252,166 @@ impl PulsedLaser {
         }
     }
 
+    /// Last value read for control mode.
+    pub fn control_mode(&self) -> i8 {
+        self.control_mode
+    }
+
+    /// Last value read for simmer current.
+    pub fn simmer_current(&self) -> i32 {
+        self.simmer_current
+    }
+
+    /// Last value read for active current.
+    pub fn active_current(&self) -> i32 {
+        self.active_current
+    }
+
+    /// Last value read for waveform.
+    pub fn waveform(&self) -> i8 {
+        self.waveform
+    }
+
+    /// Last value read for prf hz.
+    pub fn prf_hz(&self) -> i32 {
+        self.prf_hz
+    }
+
+    /// Last value read for pulse burst length.
+    pub fn pulse_burst_length(&self) -> i32 {
+        self.pulse_burst_length
+    }
+
+    /// Last value read for pump duty.
+    pub fn pump_duty(&self) -> i32 {
+        self.pump_duty
+    }
+
+    /// Last value read for alarms.
+    pub fn alarms(&self) -> &[String] {
+        &self.alarms
+    }
+
+    /// Last value read for monitor.
+    pub fn monitor(&self) -> bool {
+        self.monitor
+    }
+
+    /// Last value read for alarm state monitor.
+    pub fn alarm_state_monitor(&self) -> bool {
+        self.alarm_state_monitor
+    }
+
+    /// Last value read for laser temp monitor.
+    pub fn laser_temp_monitor(&self) -> bool {
+        self.laser_temp_monitor
+    }
+
+    /// Last value read for beam delivery temp monitor.
+    pub fn beam_delivery_temp_monitor(&self) -> bool {
+        self.beam_delivery_temp_monitor
+    }
+
+    /// Last value read for system fault monitor.
+    pub fn system_fault_monitor(&self) -> bool {
+        self.system_fault_monitor
+    }
+
+    /// Last value read for deactivated monitor.
+    pub fn deactivated_monitor(&self) -> bool {
+        self.deactivated_monitor
+    }
+
+    /// Last value read for emission warning monitor.
+    pub fn emission_warning_monitor(&self) -> bool {
+        self.emission_warning_monitor
+    }
+
+    /// Last value read for laser on monitor.
+    pub fn laser_on_monitor(&self) -> bool {
+        self.laser_on_monitor
+    }
+
+    /// Last value read for laser temp.
+    pub fn laser_temp(&self) -> f32 {
+        self.laser_temp
+    }
+
+    /// Last value read for beam delivery temp.
+    pub fn beam_delivery_temp(&self) -> f32 {
+        self.beam_delivery_temp
+    }
+
+    /// Last value read for diode currents.
+    pub fn diode_currents(&self) -> &[f32] {
+        &self.diode_currents
+    }
+
+    /// Last value read for operating hours.
+    pub fn operating_hours(&self) -> i32 {
+        self.operating_hours
+    }
+
+    /// Last value read for external prf.
+    pub fn external_prf(&self) -> i32 {
+        self.external_prf
+    }
+
+    /// Last value read for extended diode currents.
+    pub fn extended_diode_currents(&self) -> &[f32] {
+        &self.extended_diode_currents
+    }
+
+    /// Last value read for status word int.
+    pub fn status_word_int(&self) -> u16 {
+        self.status_word_int
+    }
+
+    /// Last value read for serial number.
+    pub fn serial_number(&self) -> u32 {
+        self.serial_number
+    }
+
+    /// Last value read for part number.
+    pub fn part_number(&self) -> &str {
+        &self.part_number
+    }
+
+    /// Last value read for vendor info.
+    pub fn vendor_info(&self) -> &str {
+        &self.vendor_info
+    }
+
+    /// Last value read for external pulse trigger.
+    pub fn external_pulse_trigger(&self) -> bool {
+        self.external_pulse_trigger
+    }
+
+    /// Last value read for pilot laser.
+    pub fn pilot_laser(&self) -> bool {
+        self.pilot_laser
+    }
+
+    /// Last value read for external current control.
+    pub fn external_current_control(&self) -> bool {
+        self.external_current_control
+    }
+
+    /// Last value read for mode.
+    pub fn mode(&self) -> bool {
+        self.mode
+    }
+
+    /// Last value read for pulses.
+    pub fn pulses(&self) -> bool {
+        self.pulses
+    }
+
+    /// Last value read for enable.
+    pub fn enable(&self) -> bool {
+        self.enable
+    }
+
     fn decode_alarms(&self, alarm_code: i32) -> String {
         match alarm_code {
             40..=49 => "System fault: diode driver current".to_string(),
@@ -1215,6 +1375,21 @@ mod tests {
         let mut laser = PulsedLaser::new();
         laser.serial_conn = Some(serial);
         (laser, far_end)
+    }
+
+    #[test]
+    fn queried_values_can_be_read_back() {
+        let (mut laser, _far_end) = laser_with_reply("66, 80\r\n");
+
+        laser.query_alarms().unwrap();
+
+        assert_eq!(
+            laser.alarms(),
+            [
+                "Beam delivery temperature alarm (1)",
+                "Base plate temperature alarm"
+            ]
+        );
     }
 
     #[test]
