@@ -93,6 +93,22 @@ class Pulsed_Laser_Serial:
             result = f"Error: Serial port on {self.port} is not open"
             return success, result
 
+    def send_multiline_get_command(self, getcommand: str) -> tuple[bool, str]:
+        """Send a "get" command whose reply is more than one line
+        Lines are read until the laser stops sending, so this waits for the timeout
+        On a success, will return "True" and the lines separated by newlines
+        On a failure, will return "False" and the error code"""
+        success, result = self.send_get_command(getcommand)
+        if not success:
+            return success, result
+        if not result:
+            return False, "Error: No reply from laser"
+
+        lines = [result]
+        while line := self.serial.read_until(expected=b"\r\n"):
+            lines.append(line.decode("utf-8").rstrip("\r\n"))
+        return True, "\n".join(lines)
+
     def error_check(self, errorcode: str) -> str:
         """This dict stores the RS232 error codes and their meanings
         It will return the error message associated with the code"""
@@ -616,7 +632,7 @@ class Pulsed_Laser:
         'DCHP' may be 'STATIC' depending on IP config
         x.x.x specifies versions"""
         command = "QV"
-        success, result = self.serialconn.send_get_command(command)
+        success, result = self.serialconn.send_multiline_get_command(command)
         if success is True:
             self.vendorinfo = result
             print(self.vendorinfo)
