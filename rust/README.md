@@ -15,6 +15,7 @@ To use this library in your Rust project, add it as a dependency in your `Cargo.
 ```toml
 [dependencies]
 spi_g4_pulsed_laser_rs = { path = "../rust" } # Adjust path as necessary
+serialport = "4.8.1"
 ```
 
 Then, you can interact with the laser:
