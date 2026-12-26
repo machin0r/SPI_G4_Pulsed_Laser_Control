@@ -615,7 +615,7 @@ class Pulsed_Laser:
 
         'DCHP' may be 'STATIC' depending on IP config
         x.x.x specifies versions"""
-        command = "RQV"
+        command = "QV"
         success, result = self.serialconn.send_get_command(command)
         if success is True:
             self.vendorinfo = result
